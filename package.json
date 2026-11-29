@@ -11,7 +11,7 @@
     "test": "node --experimental-strip-types --test tests/**/*.test.mts"
   },
   "dependencies": {
-    "@line/liff": "^2.29.1",
+    "@line/liff": "^2.32.0",
     "@supabase/supabase-js": "^2.111.0",
     "jose": "^6.2.4",
     "lucide-react": "^1.27.0",
