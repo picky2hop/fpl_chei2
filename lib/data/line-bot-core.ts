@@ -39,6 +39,7 @@ export type UserPredictionData = {
     homeTeam: FlexTeam;
     awayTeam: FlexTeam;
     choice: PredictionChoice;
+    predictionVisibility?: "visible" | "hidden";
     kickoffAt: string;
     status: string;
     homeScore: number | null;
@@ -299,6 +300,7 @@ type UserPredictionRowInput = {
   status: string;
   homeScore: number | null;
   awayScore: number | null;
+  predictionVisibility?: "visible" | "hidden";
 };
 
 function datePartsInBangkok(value: Date) {
@@ -451,6 +453,7 @@ export function mapUserPredictionRows(input: {
         homeTeam: row.homeTeam,
         awayTeam: row.awayTeam,
         choice: row.outcome,
+        ...(row.predictionVisibility ? { predictionVisibility: row.predictionVisibility } : {}),
         status: row.status ?? "scheduled",
         homeScore: row.homeScore ?? null,
         awayScore: row.awayScore ?? null,

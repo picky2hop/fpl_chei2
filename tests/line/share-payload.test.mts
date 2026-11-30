@@ -85,6 +85,21 @@ test("prediction share payload keeps every fixture in one Flex bubble", () => {
   }
 });
 
+test("prediction share payload redacts the hidden final fixture", () => {
+  const hiddenFixture = { ...fixture, id: "fixture-final", predictionVisibility: "hidden" as const };
+  const message = buildPredictionShareFlex({
+    currentUser: entry,
+    fixtures: [hiddenFixture],
+    gameweek: 3,
+    predictions: { "fixture-final": "home" },
+  });
+
+  const serialized = JSON.stringify(message);
+  assert.match(serialized, /อาร์เซนอล/);
+  assert.match(serialized, /เชลซี/);
+  assert.doesNotMatch(serialized, /เหย้า/);
+});
+
 test("builds a match-detail share payload from the app fixture and predictors", () => {
   const originalHomeCrest = fixture.homeTeam.crest;
   const originalAwayCrest = fixture.awayTeam.crest;

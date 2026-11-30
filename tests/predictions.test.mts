@@ -91,6 +91,15 @@ describe("prediction helpers", () => {
       }, 5),
       [entries[0]],
     );
+    assert.deepEqual(
+      getCompleteLeaderboardEntries(entries, fixtureIds, {
+        5: {
+          u1: { fixture_a: "home", fixture_b: "away" },
+          u2: { fixture_a: "draw" },
+        },
+      }, 5, ["fixture_b"]),
+      [entries[0], entries[1]],
+    );
     assert.deepEqual(getCompleteLeaderboardEntries(entries, [], {}, 5), []);
   });
 

@@ -19,7 +19,8 @@ export type DashboardPayload = {
     id: string; gameweekId: string; gameweekNumber: number; kickoffAt: string; status: string; homeScore: number | null; awayScore: number | null;
     homeTeam: { id: string; name: string; shortName: string; crest: string };
     awayTeam: { id: string; name: string; shortName: string; crest: string };
-    predictionPercentages: { home: number; draw: number; away: number };
+    predictionPercentages: { home: number; draw: number; away: number } | null;
+    predictionVisibility: "visible" | "hidden";
   }>;
   predictions: Array<{ fixtureId: string; choice: string; status: string }>;
   predictionBookByGameweek: DashboardPredictionBook;
@@ -105,7 +106,7 @@ function team(value: DashboardPayload["fixtures"][number]["homeTeam"]): Team {
 
 function toFixture(value: DashboardPayload["fixtures"][number]): Fixture {
   const dateLabel = new Intl.DateTimeFormat("th-TH", { timeZone: "Asia/Bangkok", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(value.kickoffAt));
-  return { id: value.id, gameweek: value.gameweekNumber, kickoff: value.kickoffAt, dateLabel, status: value.status as Fixture["status"], homeTeam: team(value.homeTeam), awayTeam: team(value.awayTeam), homeScore: value.homeScore ?? undefined, awayScore: value.awayScore ?? undefined, predictionPercentages: value.predictionPercentages, predictors: { home: [], draw: [], away: [] } };
+  return { id: value.id, gameweek: value.gameweekNumber, kickoff: value.kickoffAt, dateLabel, status: value.status as Fixture["status"], homeTeam: team(value.homeTeam), awayTeam: team(value.awayTeam), homeScore: value.homeScore ?? undefined, awayScore: value.awayScore ?? undefined, predictionPercentages: value.predictionPercentages ?? undefined, predictionVisibility: value.predictionVisibility, predictors: { home: [], draw: [], away: [] } };
 }
 
 export function buildLiveProps(payload: DashboardPayload, profile: UserProfile) {

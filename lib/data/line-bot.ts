@@ -47,6 +47,7 @@ export type UserPredictionData = {
     status: string;
     homeScore: number | null;
     awayScore: number | null;
+    predictionVisibility?: "visible" | "hidden";
   }>;
 };
 
@@ -78,6 +79,7 @@ type UserPredictionRowInput = {
   status: string;
   homeScore: number | null;
   awayScore: number | null;
+  predictionVisibility?: "visible" | "hidden";
 };
 
 function datePartsInBangkok(value: Date) {
@@ -178,6 +180,7 @@ export function mapUserPredictionRows(input: {
         status: row.status ?? "scheduled",
         homeScore: row.homeScore ?? null,
         awayScore: row.awayScore ?? null,
+        ...(row.predictionVisibility ? { predictionVisibility: row.predictionVisibility } : {}),
       }];
     }),
   };
@@ -282,14 +285,15 @@ export function createLineBotDataReader(): LineBotDataReader {
       if (userError) throw new Error("User prediction lookup is unavailable");
       if (!user) return null;
 
-      const [{ data: gameweeks, error: gameweekError }, { data: fixtures, error: fixtureError }, { data: predictions, error: predictionError }, { data: teams, error: teamError }] = await Promise.all([
+      const [{ data: gameweeks, error: gameweekError }, { data: fixtures, error: fixtureError }, { data: predictions, error: predictionError }, { data: teams, error: teamError }, { data: visibilityRows, error: visibilityError }] = await Promise.all([
         admin.from("gameweeks").select("id,number,status,is_current").eq("season_id", season.id).order("number"),
         admin.from("fixtures").select("id,gameweek_id,external_fixture_id,kickoff_at,status,home_score,away_score,home_team_id,away_team_id").eq("season_id", season.id).order("kickoff_at").order("external_fixture_id"),
         admin.from("predictions").select("fixture_id,outcome,status").eq("user_id", user.id).eq("status", "active"),
         admin.from("teams").select("id,name,logo_url"),
+        admin.from("prediction_visibility").select("gameweek_id,hidden_fixture_id").eq("season_id", season.id),
       ]);
       if (gameweekError) throw new Error("Gameweeks are unavailable");
-      if (fixtureError || predictionError || teamError) throw new Error("User predictions are unavailable");
+      if (fixtureError || predictionError || teamError || visibilityError) throw new Error("User predictions are unavailable");
 
       const currentGameweek = selectActiveGameweek((gameweeks ?? []).map((gameweek) => ({
         id: gameweek.id,
@@ -323,6 +327,8 @@ export function createLineBotDataReader(): LineBotDataReader {
         predictionsByGameweek: Object.fromEntries(predictionsByGameweek),
       });
       const selectedGameweek = (gameweeks ?? []).find((gameweek) => gameweek.number === selectedGameweekNumber) ?? currentGameweek;
+      const hiddenFixtureId = (visibilityRows ?? []).find((row) => row.gameweek_id === selectedGameweek.id)?.hidden_fixture_id;
+      const visibilityStateMissing = hiddenFixtureId === undefined;
 
       const teamsById = teamById(teams ?? []);
       const predictionsByFixture = new Map((predictions ?? []).map((prediction) => [prediction.fixture_id, prediction.outcome]));
@@ -331,7 +337,7 @@ export function createLineBotDataReader(): LineBotDataReader {
         const awayTeam = teamsById.get(fixture.away_team_id);
         const outcome = predictionsByFixture.get(fixture.id);
         if (!homeTeam || !awayTeam || !outcome) return [];
-        return [{ externalFixtureId: fixture.external_fixture_id, kickoffAt: fixture.kickoff_at, homeTeam, awayTeam, outcome, status: fixture.status, homeScore: fixture.home_score, awayScore: fixture.away_score }];
+        return [{ externalFixtureId: fixture.external_fixture_id, kickoffAt: fixture.kickoff_at, homeTeam, awayTeam, outcome, status: fixture.status, homeScore: fixture.home_score, awayScore: fixture.away_score, predictionVisibility: visibilityStateMissing || (fixture.id === hiddenFixtureId && fixture.status !== "finished") ? "hidden" as const : "visible" as const }];
       });
       return mapUserPredictionRows({ gameweek: selectedGameweek.number, displayName: user.display_name, avatarUrl: user.avatar_url, rows });
     },

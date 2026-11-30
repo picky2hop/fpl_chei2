@@ -235,6 +235,27 @@ test("maps a user's active predictions to the current gameweek", () => {
   });
 });
 
+test("preserves hidden prediction visibility for the bot Flex builder", () => {
+  const result = mapUserPredictionRows({
+    gameweek: 3,
+    displayName: "Picky",
+    avatarUrl: null,
+    rows: [{
+      externalFixtureId: 3001,
+      kickoffAt: "2026-08-01T12:00:00.000Z",
+      homeTeam: { name: "Arsenal", logoUrl: "" },
+      awayTeam: { name: "Chelsea", logoUrl: "" },
+      outcome: "home",
+      status: "scheduled",
+      homeScore: null,
+      awayScore: null,
+      predictionVisibility: "hidden",
+    }],
+  });
+
+  assert.equal(result.fixtures[0]?.predictionVisibility, "hidden");
+});
+
 test("selects the next gameweek when the user has completed every prediction", () => {
   assert.equal(selectUserPredictionGameweek({
     currentGameweek: 1,

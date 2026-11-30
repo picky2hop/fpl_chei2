@@ -37,6 +37,11 @@ test("applies a validated snapshot through exactly one atomic RPC", async () => 
           fixturesUpserted: 1,
           movedFixtureIds: [],
           affectedGameweekIds: [],
+          predictionVisibility: {
+            state: "selected",
+            gameweekId: "gw-1",
+            hiddenFixtureId: "fixture-1",
+          },
         },
         error: null,
       };
@@ -52,7 +57,7 @@ test("applies a validated snapshot through exactly one atomic RPC", async () => 
 
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0], {
-    name: "apply_fpl_sync",
+    name: "apply_fpl_sync_with_prediction_visibility",
     params: {
       p_job_run_id: "job-1",
       p_synced_at: "2026-08-02T10:00:00.000Z",
@@ -62,6 +67,29 @@ test("applies a validated snapshot through exactly one atomic RPC", async () => 
     },
   });
   assert.equal(result.fixturesUpserted, 1);
+  assert.equal(result.predictionVisibility.state, "selected");
+});
+
+test("rejects a malformed prediction visibility result", async () => {
+  const repository = createSupabaseSyncRepository({
+    rpc: async () => ({
+      data: {
+        jobRunId: "job-1",
+        teamsUpserted: 2,
+        gameweeksUpserted: 1,
+        fixturesUpserted: 1,
+        movedFixtureIds: [],
+        affectedGameweekIds: [],
+        predictionVisibility: { state: "selected" },
+      },
+      error: null,
+    }),
+  });
+
+  await assert.rejects(
+    () => repository.applySnapshot({ jobRunId: "job-1", snapshot, syncedAt: "2026-08-02T10:00:00.000Z" }),
+    (error: unknown) => error instanceof Error && "code" in error && error.code === "SYNC_DATABASE_ERROR",
+  );
 });
 
 test("converts an RPC failure to a safe database failure", async () => {

@@ -18,11 +18,12 @@ export type Fixture = {
   awayTeam: Team;
   homeScore?: number;
   awayScore?: number;
-  predictionPercentages: {
+  predictionPercentages?: {
     home: number;
     draw: number;
     away: number;
-  };
+  } | null;
+  predictionVisibility?: "visible" | "hidden";
   predictors: {
     home: string[];
     draw: string[];

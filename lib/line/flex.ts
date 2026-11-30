@@ -17,6 +17,7 @@ export type PredictionFlexInput = {
     homeTeam: FlexTeam;
     awayTeam: FlexTeam;
     choice: PredictionChoice;
+    predictionVisibility?: "visible" | "hidden";
     kickoffAt?: string;
     dateLabel?: string;
     status?: "upcoming" | "live" | "finished" | "postponed";
@@ -34,7 +35,8 @@ export type FixturePredictionFlexInput = {
   awayScore?: number | null;
   homeTeam: FlexTeam;
   awayTeam: FlexTeam;
-  predictionPercentages: Record<PredictionChoice, number>;
+  predictionVisibility?: "visible" | "hidden";
+  predictionPercentages: Record<PredictionChoice, number> | null;
   predictors: Array<{
     name: string;
     avatarUrl?: string;
@@ -406,6 +408,7 @@ function predictionPercentageBar(choice: PredictionChoice, percentage: number) {
 }
 
 function predictionFixture(fixture: PredictionFlexInput["fixtures"][number]) {
+  const isHidden = fixture.predictionVisibility === "hidden";
   const hasScore = typeof fixture.homeScore === "number" && typeof fixture.awayScore === "number";
   const result = getPredictionResult(fixture, fixture.choice);
   const scoreLabel = hasScore ? `${fixture.homeScore}-${fixture.awayScore}` : "VS";
@@ -425,7 +428,7 @@ function predictionFixture(fixture: PredictionFlexInput["fixtures"][number]) {
     backgroundColor: MAIN_BACKGROUND,
     alignItems: "center",
     contents: [
-      teamSide(fixture.homeTeam, "home", fixture.choice === "home" || fixture.choice === "draw", true, (fixture.choice === "home" || fixture.choice === "draw") && result.status !== "pending" ? result.status : undefined),
+      teamSide(fixture.homeTeam, "home", !isHidden && (fixture.choice === "home" || fixture.choice === "draw"), true, !isHidden && (fixture.choice === "home" || fixture.choice === "draw") && result.status !== "pending" ? result.status : undefined),
       {
         type: "box",
         layout: "vertical",
@@ -438,8 +441,8 @@ function predictionFixture(fixture: PredictionFlexInput["fixtures"][number]) {
            ...(statusLabel ? [{ ...text(statusLabel, "xxs", "regular", statusColor), align: "center" }] : []),
          ],
       },
-      teamSide(fixture.awayTeam, "away", fixture.choice === "away" || fixture.choice === "draw", true, (fixture.choice === "away" || fixture.choice === "draw") && result.status !== "pending" ? result.status : undefined),
-      predictionChoicePill(fixture.choice),
+      teamSide(fixture.awayTeam, "away", !isHidden && (fixture.choice === "away" || fixture.choice === "draw"), true, !isHidden && (fixture.choice === "away" || fixture.choice === "draw") && result.status !== "pending" ? result.status : undefined),
+      ...(isHidden ? [] : [predictionChoicePill(fixture.choice)]),
     ],
   };
 }
@@ -662,14 +665,24 @@ export function buildFixturePredictionFlex(input: FixturePredictionFlexInput): F
     away: input.predictors.filter((predictor) => predictor.choice === "away"),
   };
 
+  const hidden = input.predictionVisibility === "hidden";
+  const predictionContents = hidden
+    ? [
+        text("ยังไม่เปิดเผยเปอร์เซ็นต์", "sm", "bold", MUTED_TEXT),
+        text("ผลทายคู่นี้จะแสดงหลังจบการแข่งขัน", "xs", "regular", MUTED_TEXT),
+      ]
+    : [
+        fixturePredictionGroup("home", input.predictionPercentages?.home ?? 0, grouped.home),
+        fixturePredictionGroup("draw", input.predictionPercentages?.draw ?? 0, grouped.draw),
+        fixturePredictionGroup("away", input.predictionPercentages?.away ?? 0, grouped.away),
+      ];
+
   return {
     type: "flex",
     altText: "FPL Chei Chei · ผลคำทาย GW" + input.gameweek + " · " + input.homeTeam.name + " vs " + input.awayTeam.name,
     contents: bubble([
       fixtureMatchHeader(input),
-      fixturePredictionGroup("home", input.predictionPercentages.home, grouped.home),
-      fixturePredictionGroup("draw", input.predictionPercentages.draw, grouped.draw),
-      fixturePredictionGroup("away", input.predictionPercentages.away, grouped.away),
+      ...predictionContents,
     ]),
   };
 }

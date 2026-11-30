@@ -589,6 +589,58 @@ export type Database = {
           },
         ]
       }
+      prediction_visibility: {
+        Row: {
+          gameweek_id: string
+          hidden_fixture_id: string
+          id: string
+          season_id: string
+          selected_at: string
+          selected_kickoff_at: string
+          updated_at: string
+        }
+        Insert: {
+          gameweek_id: string
+          hidden_fixture_id: string
+          id?: string
+          season_id: string
+          selected_at?: string
+          selected_kickoff_at: string
+          updated_at?: string
+        }
+        Update: {
+          gameweek_id?: string
+          hidden_fixture_id?: string
+          id?: string
+          season_id?: string
+          selected_at?: string
+          selected_kickoff_at?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "prediction_visibility_gameweek_id_fkey"
+            columns: ["gameweek_id"]
+            isOneToOne: false
+            referencedRelation: "gameweeks"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "prediction_visibility_hidden_fixture_id_fkey"
+            columns: ["hidden_fixture_id"]
+            isOneToOne: false
+            referencedRelation: "fixtures"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "prediction_visibility_season_id_fkey"
+            columns: ["season_id"]
+            isOneToOne: false
+            referencedRelation: "seasons"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       seasons: {
         Row: {
           created_at: string
@@ -1112,6 +1164,16 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      apply_fpl_sync_with_prediction_visibility: {
+        Args: {
+          p_fixtures: Json
+          p_gameweeks: Json
+          p_job_run_id: string
+          p_synced_at: string
+          p_teams: Json
+        }
+        Returns: Json
+      }
       apply_fantasy_league_sync: {
         Args: {
           p_job_run_id: string
@@ -1157,6 +1219,10 @@ export type Database = {
           p_synced_at: string
           p_teams: Json
         }
+        Returns: Json
+      }
+      ensure_prediction_visibility: {
+        Args: { p_season_id: string }
         Returns: Json
       }
       replace_gameweek_scoring: {

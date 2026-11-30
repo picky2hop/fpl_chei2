@@ -41,6 +41,7 @@ export type LineBotDataReader = {
       homeTeam: { name: string; logoUrl?: string };
       awayTeam: { name: string; logoUrl?: string };
       choice: "home" | "draw" | "away";
+      predictionVisibility?: "visible" | "hidden";
     }>;
   } | null>;
   getPredictionAwards: () => Promise<PredictionAwardsData | null>;

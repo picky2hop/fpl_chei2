@@ -40,6 +40,7 @@ export function buildPredictionShareFlex(input: {
       homeTeam: { name: fixture.homeTeam.name, logoUrl: fixture.homeTeam.crest },
       awayTeam: { name: fixture.awayTeam.name, logoUrl: fixture.awayTeam.crest },
       choice: input.predictions[fixture.id] ?? "draw",
+      predictionVisibility: fixture.predictionVisibility,
       kickoffAt: fixture.kickoff,
       status: fixture.status === "scheduled" ? "upcoming" : fixture.status,
       homeScore: fixture.homeScore,
@@ -63,7 +64,8 @@ export function buildFixturePredictionShareFlex(input: {
     awayScore: fixture.awayScore,
     homeTeam: { name: fixture.homeTeam.name, logoUrl: fixture.homeTeam.crest },
     awayTeam: { name: fixture.awayTeam.name, logoUrl: fixture.awayTeam.crest },
-    predictionPercentages: fixture.predictionPercentages,
+    predictionVisibility: fixture.predictionVisibility,
+    predictionPercentages: fixture.predictionPercentages ?? null,
     predictors: input.predictors,
   });
 }

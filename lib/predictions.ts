@@ -113,9 +113,11 @@ export function getCompleteLeaderboardEntries<T extends { id: string }>(
   fixtureIds: string[],
   predictionBook: Record<number, Record<string, PredictionMap>>,
   gameweek: number,
+  ignoredFixtureIds: string[] = [],
 ): T[] {
+  const requiredFixtureIds = fixtureIds.filter((fixtureId) => !ignoredFixtureIds.includes(fixtureId));
   return entries
-    .filter((entry) => isPredictionComplete(fixtureIds, predictionBook[gameweek]?.[entry.id] ?? {}))
+    .filter((entry) => isPredictionComplete(requiredFixtureIds, predictionBook[gameweek]?.[entry.id] ?? {}))
     .map((entry, index) => "rank" in entry ? { ...entry, rank: index + 1 } : entry);
 }
 

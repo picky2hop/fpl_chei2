@@ -491,6 +491,26 @@ test("prediction result Flex shows current points and correct or incorrect label
   assert.match(serialized, /#FF647C/);
 });
 
+test("prediction result Flex hides the selected choice for a hidden final fixture", () => {
+  const message = buildPredictionResultFlex({
+    displayName: "Picky",
+    gameweek: 3,
+    fixtures: [{
+      homeTeam: { name: "Arsenal" },
+      awayTeam: { name: "Chelsea" },
+      choice: "home",
+      predictionVisibility: "hidden",
+      status: "upcoming",
+    }],
+  });
+
+  const serialized = JSON.stringify(message);
+  assert.match(serialized, /Arsenal/);
+  assert.match(serialized, /Chelsea/);
+  assert.doesNotMatch(serialized, /เหย้า/);
+  assert.doesNotMatch(serialized, /#d9ff5815/);
+});
+
 test("prediction Flex colors a correct selected home pick and puts the icon before the home name", () => {
   const message = buildPredictionResultFlex({
     displayName: "Picky",
@@ -597,6 +617,27 @@ test("fixture prediction Flex mirrors the app detail and groups predictors", () 
   assert.match(serialized, /#47d7a0/);
   assert.match(serialized, /#6da9ff/);
   assert.doesNotMatch(serialized, /\.svg/);
+});
+
+test("fixture prediction Flex hides percentages and predictors for a hidden final fixture", () => {
+  const message = buildFixturePredictionFlex({
+    gameweek: 3,
+    dateLabel: "เสาร์ 22 ส.ค.",
+    kickoffAt: "2026-08-22T19:00:00.000Z",
+    status: "upcoming",
+    homeScore: null,
+    awayScore: null,
+    homeTeam: { name: "Arsenal" },
+    awayTeam: { name: "Coventry City" },
+    predictionVisibility: "hidden",
+    predictionPercentages: null,
+    predictors: [{ name: "Picky", choice: "home" }],
+  });
+
+  const serialized = JSON.stringify(message);
+  assert.match(serialized, /ยังไม่เปิดเผยเปอร์เซ็นต์/);
+  assert.doesNotMatch(serialized, /Picky/);
+  assert.doesNotMatch(serialized, /100%/);
 });
 
 test("fixture prediction Flex uses Bangkok time and empty states", () => {

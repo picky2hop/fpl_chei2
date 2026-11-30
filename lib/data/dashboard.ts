@@ -1,8 +1,9 @@
 import "server-only";
 
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
-import { mapPredictionBook, type DashboardPredictionBook } from "@/lib/data/dashboard-core";
+import { applyPredictionVisibilityToFixture, mapPredictionBook, type DashboardPredictionBook } from "@/lib/data/dashboard-core";
 import { sortFixturesForFplOrder } from "@/lib/data/fixture-order";
+import { redactPredictionBook, type PredictionVisibilityRead } from "@/lib/data/prediction-visibility";
 import { buildDashboardLeaderboardRows, selectPredictionDefaultGameweek } from "@/lib/data/dashboard-view";
 
 export type DashboardData = {
@@ -18,7 +19,8 @@ export type DashboardData = {
     awayScore: number | null;
     homeTeam: { id: string; name: string; shortName: string; crest: string };
     awayTeam: { id: string; name: string; shortName: string; crest: string };
-    predictionPercentages: { home: number; draw: number; away: number };
+    predictionPercentages: { home: number; draw: number; away: number } | null;
+    predictionVisibility: "visible" | "hidden";
   }>;
   predictions: Array<{ fixtureId: string; choice: string; status: string }>;
   predictionBookByGameweek: DashboardPredictionBook;
@@ -40,6 +42,22 @@ function percentages(choices: string[]) {
     draw: total ? Math.round((count("draw") / total) * 100) : 0,
     away: total ? Math.round((count("away") / total) * 100) : 0,
   };
+}
+
+function selectPredictionVisibilityTargetNumber(
+  gameweeks: Array<{ id: string; number: number; status: string; is_current: boolean }>,
+  fixtures: Array<{ gameweek_id: string | null; status: string }>,
+): number | null {
+  const current = gameweeks.find((gameweek) => gameweek.is_current);
+  if (!current) return null;
+  const hasOpenFixture = fixtures.some((fixture) => {
+    const gameweek = gameweeks.find((item) => item.number === current.number && item.id === fixture.gameweek_id);
+    return Boolean(gameweek) && (fixture.status === "scheduled" || fixture.status === "live");
+  });
+  if (current.status !== "closed" || hasOpenFixture) return current.number;
+  return gameweeks
+    .filter((gameweek) => gameweek.number > current.number && ["open", "upcoming", "reopened"].includes(gameweek.status))
+    .sort((left, right) => left.number - right.number)[0]?.number ?? null;
 }
 
 export async function getDashboardData(userId: string): Promise<DashboardData> {
@@ -64,18 +82,43 @@ export async function getDashboardData(userId: string): Promise<DashboardData> {
   const fixtures = sortFixturesForFplOrder(fixtureRows, (fixture) => fixture.kickoff_at, (fixture) => fixture.external_fixture_id);
 
   const fixtureIds = fixtures.map((fixture) => fixture.id);
-  const [{ data: participants, error: participantError }, { data: predictions, error: predictionError }, { data: users, error: userError }, { data: scores, error: scoreError }, { data: awards, error: awardError }] = await Promise.all([
+  const currentGameweek = gameweeks.find((gameweek) => gameweek.is_current)?.number ?? gameweeks[0]?.number ?? 0;
+  const [{ data: participants, error: participantError }, { data: predictions, error: predictionError }, { data: users, error: userError }, { data: scores, error: scoreError }, { data: awards, error: awardError }, { data: visibilityRows, error: visibilityError }] = await Promise.all([
     admin.from("gameweek_participants").select("gameweek_id,user_id,status").in("gameweek_id", gameweekIds).eq("status", "active"),
     fixtureIds.length ? admin.from("predictions").select("fixture_id,user_id,outcome,status").in("fixture_id", fixtureIds).eq("status", "active") : Promise.resolve({ data: [], error: null }),
     admin.from("app_users").select("id,display_name,avatar_url,status").eq("status", "active"),
     gameweekIds.length ? admin.from("gameweek_scores").select("gameweek_id,user_id,points").in("gameweek_id", gameweekIds) : Promise.resolve({ data: [], error: null }),
     gameweekIds.length ? admin.from("gameweek_awards").select("user_id,award").in("gameweek_id", gameweekIds) : Promise.resolve({ data: [], error: null }),
+    admin.from("prediction_visibility").select("gameweek_id,hidden_fixture_id").eq("season_id", season.id),
   ]);
   if (participantError || predictionError || userError || scoreError || awardError) throw new Error("Dashboard data is unavailable");
 
   const teamById = new Map(teams.map((team) => [team.id, team]));
   const gameweekById = new Map(gameweeks.map((gameweek) => [gameweek.id, gameweek]));
-  const currentGameweek = gameweeks.find((gameweek) => gameweek.is_current)?.number ?? gameweeks[0]?.number ?? 0;
+  const visibilityByGameweek = new Map<number, PredictionVisibilityRead>();
+  if (visibilityError) {
+    for (const gameweek of gameweeks) visibilityByGameweek.set(gameweek.number, { state: "unavailable", reason: "visibility_lookup_failed" });
+  } else {
+    for (const row of visibilityRows ?? []) {
+      const gameweekNumber = gameweekById.get(row.gameweek_id)?.number;
+      if (gameweekNumber === undefined || !row.hidden_fixture_id) continue;
+      visibilityByGameweek.set(gameweekNumber, { state: "selected", hiddenFixtureId: row.hidden_fixture_id });
+    }
+    const targetGameweekNumber = selectPredictionVisibilityTargetNumber(gameweeks, fixtures);
+    if (targetGameweekNumber !== null && !visibilityByGameweek.has(targetGameweekNumber)) {
+      visibilityByGameweek.set(targetGameweekNumber, { state: "unavailable", reason: "visibility_state_missing" });
+    }
+  }
+  const predictionBook = mapPredictionBook({
+    gameweeks: gameweeks.map((gameweek) => ({ id: gameweek.id, number: gameweek.number })),
+    fixtures: fixtures.map((fixture) => ({ id: fixture.id, gameweekId: fixture.gameweek_id })),
+    predictions: predictions.map((prediction) => ({ userId: prediction.user_id, fixtureId: prediction.fixture_id, outcome: prediction.outcome, status: prediction.status })),
+  });
+  const hiddenFixtureByGameweek: Record<number, string | null> = {};
+  for (const [gameweek, state] of visibilityByGameweek.entries()) {
+    hiddenFixtureByGameweek[gameweek] = state.state === "selected" && state.hiddenFixtureId ? state.hiddenFixtureId : null;
+  }
+  const redactedPredictionBook = redactPredictionBook(predictionBook, hiddenFixtureByGameweek, userId);
   const predictionDefaultGameweek = selectPredictionDefaultGameweek(
     currentGameweek,
     gameweeks.map((gameweek) => ({ number: gameweek.number, status: gameweek.status })),
@@ -101,7 +144,7 @@ export async function getDashboardData(userId: string): Promise<DashboardData> {
       const away = teamById.get(fixture.away_team_id);
       if (!gameweek || !home || !away) return [];
       const fixtureChoices = predictions.filter((prediction) => prediction.fixture_id === fixture.id).map((prediction) => prediction.outcome);
-      return [{
+      return [applyPredictionVisibilityToFixture({
         id: fixture.id,
         gameweekId: gameweek.id,
         gameweekNumber: gameweek.number,
@@ -112,15 +155,11 @@ export async function getDashboardData(userId: string): Promise<DashboardData> {
         homeTeam: { id: home.id, name: home.name, shortName: home.short_name ?? home.name.slice(0, 3).toUpperCase(), crest: home.logo_url ?? "" },
         awayTeam: { id: away.id, name: away.name, shortName: away.short_name ?? away.name.slice(0, 3).toUpperCase(), crest: away.logo_url ?? "" },
         predictionPercentages: percentages(fixtureChoices),
-      }];
+      }, visibilityByGameweek.get(gameweek.number))];
     }),
     predictions: predictions.filter((prediction) => prediction.user_id === userId).map((prediction) => ({ fixtureId: prediction.fixture_id, choice: prediction.outcome, status: prediction.status })),
     predictionDefaultGameweek,
-    predictionBookByGameweek: mapPredictionBook({
-      gameweeks: gameweeks.map((gameweek) => ({ id: gameweek.id, number: gameweek.number })),
-      fixtures: fixtures.map((fixture) => ({ id: fixture.id, gameweekId: fixture.gameweek_id })),
-      predictions: predictions.map((prediction) => ({ userId: prediction.user_id, fixtureId: prediction.fixture_id, outcome: prediction.outcome, status: prediction.status })),
-    }),
+    predictionBookByGameweek: redactedPredictionBook,
     leaderboardByGameweek,
   };
 }
