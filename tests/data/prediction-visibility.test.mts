@@ -51,12 +51,27 @@ test("redacts peer choices but keeps the viewer choice", () => {
     },
   };
 
-  assert.deepEqual(redactPredictionBook(book, { 1: "hidden-fixture" }, "viewer"), {
+  assert.deepEqual(redactPredictionBook(book, { 1: "hidden-fixture" }, "viewer", {
+    1: { "hidden-fixture": "scheduled" },
+  }), {
     1: {
       viewer: { "hidden-fixture": "home", "visible-fixture": "away" },
       peer: { "visible-fixture": "home" },
     },
   });
+});
+
+test("restores peer choices when the selected fixture is finished", () => {
+  const book = {
+    1: {
+      viewer: { "hidden-fixture": "home" as const, "visible-fixture": "away" as const },
+      peer: { "hidden-fixture": "draw" as const, "visible-fixture": "home" as const },
+    },
+  };
+
+  assert.deepEqual(redactPredictionBook(book, { 1: "hidden-fixture" }, "viewer", {
+    1: { "hidden-fixture": "finished" },
+  }), book);
 });
 
 test("fails closed for every peer prediction when visibility state is unavailable", () => {

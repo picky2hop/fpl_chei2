@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildDashboardLeaderboardRows, buildLeaderboardByGameweek, selectPredictionDefaultGameweek } from "../../lib/data/dashboard-view.ts";
+import { redactPredictionBook } from "../../lib/data/prediction-visibility.ts";
 import { getCompleteLeaderboardEntries, getLeaderboardEntriesWithPrediction, getSeasonLeaderboardEntries } from "../../lib/predictions.ts";
 
 const users = [
@@ -107,6 +108,25 @@ test("renumbers visible gameweek entries after incomplete predictions are filter
   }, 2);
 
   assert.deepEqual(visible.map((entry) => entry.rank), [1, 2, 3, 4, 5]);
+});
+
+test("keeps complete leaderboard players after the hidden fixture finishes", () => {
+  const entries = [
+    { id: "viewer", rank: 1 },
+    { id: "peer", rank: 2 },
+  ];
+  const book = redactPredictionBook({
+    13: {
+      viewer: { early: "home", final: "draw" },
+      peer: { early: "away", final: "home" },
+    },
+  }, { 13: "final" }, "viewer", {
+    13: { final: "finished" },
+  });
+
+  const visible = getCompleteLeaderboardEntries(entries, ["early", "final"], book, 13);
+
+  assert.deepEqual(visible.map((entry) => entry.id), ["viewer", "peer"]);
 });
 
 test("season leaderboard keeps earlier scorers and users with any prediction through the selected gameweek", () => {

@@ -115,10 +115,17 @@ export async function getDashboardData(userId: string): Promise<DashboardData> {
     predictions: predictions.map((prediction) => ({ userId: prediction.user_id, fixtureId: prediction.fixture_id, outcome: prediction.outcome, status: prediction.status })),
   });
   const hiddenFixtureByGameweek: Record<number, string | null> = {};
+  const fixtureStatusByGameweek: Record<number, Record<string, string>> = {};
+  for (const fixture of fixtures) {
+    const gameweekNumber = fixture.gameweek_id ? gameweekById.get(fixture.gameweek_id)?.number : undefined;
+    if (gameweekNumber === undefined) continue;
+    fixtureStatusByGameweek[gameweekNumber] ??= {};
+    fixtureStatusByGameweek[gameweekNumber][fixture.id] = fixture.status;
+  }
   for (const [gameweek, state] of visibilityByGameweek.entries()) {
     hiddenFixtureByGameweek[gameweek] = state.state === "selected" && state.hiddenFixtureId ? state.hiddenFixtureId : null;
   }
-  const redactedPredictionBook = redactPredictionBook(predictionBook, hiddenFixtureByGameweek, userId);
+  const redactedPredictionBook = redactPredictionBook(predictionBook, hiddenFixtureByGameweek, userId, fixtureStatusByGameweek);
   const predictionDefaultGameweek = selectPredictionDefaultGameweek(
     currentGameweek,
     gameweeks.map((gameweek) => ({ number: gameweek.number, status: gameweek.status })),

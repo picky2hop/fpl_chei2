@@ -62,11 +62,13 @@ export function redactPredictionBook(
   book: PredictionBook,
   hiddenFixtureByGameweek: Record<number, string | null>,
   viewerId: string,
+  fixtureStatusByGameweek: Record<number, Record<string, string>> = {},
 ): PredictionBook {
   return Object.fromEntries(Object.entries(book).map(([gameweekValue, users]) => {
     const gameweek = Number(gameweekValue);
     const hiddenFixtureId = hiddenFixtureByGameweek[gameweek];
     if (hiddenFixtureId === undefined) return [gameweek, users];
+    if (hiddenFixtureId !== null && fixtureStatusByGameweek[gameweek]?.[hiddenFixtureId] === "finished") return [gameweek, users];
 
     const redactedUsers = Object.fromEntries(Object.entries(users).map(([userId, predictions]) => {
       if (userId === viewerId) return [userId, predictions];
