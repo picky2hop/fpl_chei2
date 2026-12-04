@@ -63,6 +63,57 @@ test("does not reply to unsupported text", async () => {
   assert.deepEqual(replies, []);
 });
 
+test("passes only confirmed group members to award commands", async () => {
+  const replies: unknown[] = [];
+  const calls: Array<{ text: string; lineUserId?: string; chatType?: "group" | "room" | "user"; mentionableLineUserIds?: ReadonlySet<string> }> = [];
+  const resolverCalls: Array<{ chatType: "group" | "room"; chatId: string }> = [];
+  const result = await handleLineWebhookPayload(
+    {
+      destination: "channel",
+      events: [{
+        type: "message",
+        replyToken: "reply-token",
+        source: { type: "group", groupId: "group-id", userId: "line-user-id" },
+        message: { type: "text", text: "แชมป์บ๊วยทายผล" },
+      }],
+    },
+    async (reply) => { replies.push(reply); },
+    fakeCommandService([{ type: "text", text: "ok" }], calls),
+    {
+      getMentionableLineUserIds: async (input) => {
+        resolverCalls.push(input);
+        return new Set(["line-user-id"]);
+      },
+    },
+  );
+
+  assert.deepEqual(result, { processed: 1, replied: 1 });
+  assert.deepEqual(resolverCalls, [{ chatType: "group", chatId: "group-id" }]);
+  assert.equal(calls[0]?.mentionableLineUserIds?.has("line-user-id"), true);
+  assert.deepEqual(replies, [{ replyToken: "reply-token", messages: [{ type: "text", text: "ok" }] }]);
+});
+
+test("uses the room ID for Fantasy award member lookup and fails closed", async () => {
+  const calls: Array<{ text: string; lineUserId?: string; chatType?: "group" | "room" | "user"; mentionableLineUserIds?: ReadonlySet<string> }> = [];
+  const result = await handleLineWebhookPayload(
+    {
+      destination: "channel",
+      events: [{
+        type: "message",
+        replyToken: "reply-token",
+        source: { type: "room", roomId: "room-id" },
+        message: { type: "text", text: "แชมป์บ๊วยเชย" },
+      }],
+    },
+    async () => undefined,
+    fakeCommandService([{ type: "text", text: "ok" }], calls),
+    { getMentionableLineUserIds: async () => { throw new Error("lookup failure"); } },
+  );
+
+  assert.deepEqual(result, { processed: 1, replied: 1 });
+  assert.deepEqual(calls[0]?.mentionableLineUserIds, new Set());
+});
+
 test("returns a safe reply when an approved data command cannot load data", async () => {
   const service = createLineBotCommandService({
     async getCurrentStandings() { throw new Error("database details must stay private"); },

@@ -20,6 +20,15 @@ export type ReplyToLineInput = {
   fetchImpl?: typeof fetch;
 };
 
+export type LineChatType = "group" | "room";
+
+export type GetLineChatMemberIdsInput = {
+  accessToken: string;
+  chatType: LineChatType;
+  chatId: string;
+  fetchImpl?: typeof fetch;
+};
+
 export type LineMessagingApiDiagnostic = {
   status: number;
   message?: string;
@@ -96,4 +105,36 @@ export async function replyToLine(input: ReplyToLineInput): Promise<Response> {
     throw new LineMessagingApiError(await lineMessagingApiDiagnostic(response, [input.accessToken, input.replyToken]));
   }
   return response;
+}
+
+export async function getLineChatMemberIds(input: GetLineChatMemberIdsInput): Promise<Set<string> | null> {
+  const fetchImpl = input.fetchImpl ?? fetch;
+  const chatPath = input.chatType === "group" ? "group" : "room";
+  let next: string | undefined;
+  const memberIds = new Set<string>();
+
+  try {
+    do {
+      const url = new URL(`https://api.line.me/v2/bot/${chatPath}/${encodeURIComponent(input.chatId)}/members/ids`);
+      if (next) url.searchParams.set("start", next);
+      const response = await fetchImpl(url, {
+        headers: {
+          accept: "application/json",
+          authorization: `Bearer ${input.accessToken}`,
+        },
+      });
+      if (!response.ok) return null;
+
+      const body: unknown = await response.json();
+      if (typeof body !== "object" || body === null) return null;
+      const result = body as { memberIds?: unknown; next?: unknown };
+      if (!Array.isArray(result.memberIds) || !result.memberIds.every((memberId) => typeof memberId === "string")) return null;
+      result.memberIds.forEach((memberId) => memberIds.add(memberId));
+      next = typeof result.next === "string" && result.next.length > 0 ? result.next : undefined;
+    } while (next);
+
+    return memberIds;
+  } catch {
+    return null;
+  }
 }

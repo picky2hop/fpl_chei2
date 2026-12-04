@@ -11,7 +11,7 @@ export type LineWebhookPayload = {
   events?: Array<{
     type?: string;
     replyToken?: string;
-    source?: { type?: string; groupId?: string; userId?: string };
+    source?: { type?: string; groupId?: string; roomId?: string; userId?: string };
     message?: { type?: string; text?: string };
   }>;
 };
@@ -51,8 +51,18 @@ export type LineBotDataReader = {
 };
 
 export type LineBotCommandService = {
-  replyForText(input: { text: string; lineUserId?: string; chatType?: "group" | "room" | "user" }): Promise<LineMessage[] | null>;
+  replyForText(input: {
+    text: string;
+    lineUserId?: string;
+    chatType?: "group" | "room" | "user";
+    mentionableLineUserIds?: ReadonlySet<string>;
+  }): Promise<LineMessage[] | null>;
 };
+
+export type LineMentionMemberResolver = (input: {
+  chatType: "group" | "room";
+  chatId: string;
+}) => Promise<ReadonlySet<string>>;
 
 const unknownUserMessage: LineMessage = {
   type: "text",
@@ -105,6 +115,7 @@ export function createLineBotCommandService(data: LineBotDataReader): LineBotCom
             woodenSpoons: awards.woodenSpoons,
             nonChampions: awards.nonChampions,
             allowMentions: input.chatType === "group" || input.chatType === "room",
+            mentionableLineUserIds: input.mentionableLineUserIds,
           }),
         ];
       }
@@ -127,6 +138,7 @@ export function createLineBotCommandService(data: LineBotDataReader): LineBotCom
             champions: awards.champions,
             woodenSpoons: awards.woodenSpoons,
             allowMentions: input.chatType === "group" || input.chatType === "room",
+            mentionableLineUserIds: input.mentionableLineUserIds,
           }),
         ];
       }
@@ -180,17 +192,33 @@ export async function handleLineWebhookPayload(
   payload: LineWebhookPayload,
   reply: LineReply,
   commandService: LineBotCommandService,
+  options: { getMentionableLineUserIds?: LineMentionMemberResolver } = {},
 ): Promise<{ processed: number; replied: number }> {
   const events = Array.isArray(payload.events) ? payload.events : [];
   let replied = 0;
 
   for (const event of events) {
     if (event.type !== "message" || event.message?.type !== "text" || !event.replyToken || !event.message.text) continue;
-    const messages = await commandService.replyForText({
+    const chatType = event.source?.type as "group" | "room" | "user" | undefined;
+    const command = parseLineCommand(event.message.text);
+    const isMentionAnnouncement = command === "predictionAwards" || command === "fantasyAwardsChei";
+    let mentionableLineUserIds: ReadonlySet<string> | undefined;
+    const chatId = chatType === "group" ? event.source?.groupId : chatType === "room" ? event.source?.roomId : undefined;
+    if (isMentionAnnouncement && (chatType === "group" || chatType === "room") && chatId && options.getMentionableLineUserIds) {
+      try {
+        mentionableLineUserIds = await options.getMentionableLineUserIds({ chatType, chatId });
+      } catch {
+        mentionableLineUserIds = new Set();
+      }
+    }
+
+    const commandInput = {
       text: event.message.text,
       lineUserId: event.source?.userId,
-      chatType: event.source?.type as "group" | "room" | "user" | undefined,
-    });
+      chatType,
+      ...(mentionableLineUserIds === undefined ? {} : { mentionableLineUserIds }),
+    };
+    const messages = await commandService.replyForText(commandInput);
     if (!messages?.length) continue;
     await reply({ replyToken: event.replyToken, messages });
     replied += 1;

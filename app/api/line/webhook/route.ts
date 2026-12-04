@@ -1,5 +1,5 @@
 import { getLineServerEnv } from "../../../../lib/env.ts";
-import { LineMessagingApiError, replyToLine } from "../../../../lib/line/messaging.ts";
+import { getLineChatMemberIds, LineMessagingApiError, replyToLine } from "../../../../lib/line/messaging.ts";
 import { verifyLineSignature } from "../../../../lib/line/signature.ts";
 import {
   handleLineWebhookPayload,
@@ -61,6 +61,15 @@ export function createLineWebhookPost(dependencies: LineWebhookPostDependencies 
           messages,
         }),
         commandService,
+        {
+          getMentionableLineUserIds: async ({ chatType, chatId }) => (
+            await getLineChatMemberIds({
+              accessToken: lineEnv.channelAccessToken,
+              chatType,
+              chatId,
+            }) ?? new Set<string>()
+          ),
+        },
       );
       return Response.json({ ok: true });
     } catch (error) {

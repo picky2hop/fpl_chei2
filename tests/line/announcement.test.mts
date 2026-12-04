@@ -38,6 +38,36 @@ test("falls back to a plain decorated announcement outside group chats", () => {
   });
 });
 
+test("mentions only recipients confirmed as members of the destination chat", () => {
+  const [message] = buildPredictionAwardsAnnouncements({
+    ...awards,
+    allowMentions: true,
+    mentionableLineUserIds: new Set(["line-1", "line-3"]),
+  });
+
+  assert.equal(message.type, "textV2");
+  if (message.type !== "textV2") return;
+  assert.match(message.text, /🏆 แชมป์: \{champion_1\}/);
+  assert.match(message.text, /\nสำรอง\n\{non_champion_2\}/);
+  assert.deepEqual(message.substitution, {
+    champion_1: { type: "mention", mentionee: { type: "user", userId: "line-1" } },
+    non_champion_2: { type: "mention", mentionee: { type: "user", userId: "line-3" } },
+  });
+});
+
+test("renders all recipients as names when member lookup fails closed", () => {
+  const [message] = buildPredictionAwardsAnnouncements({
+    ...awards,
+    allowMentions: true,
+    mentionableLineUserIds: new Set(),
+  });
+
+  assert.deepEqual(message, {
+    type: "text",
+    text: "🎉 ผลตัดสินเกมทายผลพรีเมียร์ลีก GW 5\n🏆 แชมป์: Ar Tao\n👥 ผู้เล่นที่ไม่ใช่แชมป์ จำนวน 2 คน:\nสำรอง\nผู้เล่นสาม\n💸 โอนเงินให้แชมป์คนละ 50 บาทด้วยนะครับ 🙏💰\nยินดีด้วยครับทุกคน 👏🎊",
+  });
+});
+
 test("splits non-champion mentions across messages when needed", () => {
   const messages = buildPredictionAwardsAnnouncements({
     gameweek: 5,
@@ -74,4 +104,24 @@ test("builds a Fantasy award announcement with the league name", () => {
 
   assert.equal(message.type, "textV2");
   assert.match(JSON.stringify(message), /เชยเชย Cup|Champion|Spoon|champion_1|wooden_spoon_1/);
+});
+
+test("filters Fantasy mentions to confirmed chat members", () => {
+  const message = buildFantasyAwardsAnnouncement({
+    leagueName: "เชยเชย Cup",
+    gameweek: 1,
+    champions: [{ lineUserId: "line-1", displayName: "Champion" }],
+    woodenSpoons: [{ lineUserId: "line-2", displayName: "Spoon" }],
+    allowMentions: true,
+    mentionableLineUserIds: new Set(["line-1"]),
+  });
+
+  assert.equal(message.type, "textV2");
+  if (message.type !== "textV2") return;
+  assert.deepEqual(message.substitution, {
+    champion_1: { type: "mention", mentionee: { type: "user", userId: "line-1" } },
+  });
+  assert.match(message.text, /\{champion_1\}/);
+  assert.match(message.text, /Spoon/);
+  assert.doesNotMatch(message.text, /\{wooden_spoon_1\}/);
 });

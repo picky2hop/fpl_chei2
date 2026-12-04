@@ -11,6 +11,7 @@ export type PredictionAwardsAnnouncementInput = {
   woodenSpoons: AnnouncementRecipient[];
   nonChampions: AnnouncementRecipient[];
   allowMentions: boolean;
+  mentionableLineUserIds?: ReadonlySet<string>;
 };
 
 export type FantasyAwardsAnnouncementInput = {
@@ -19,6 +20,7 @@ export type FantasyAwardsAnnouncementInput = {
   champions: AnnouncementRecipient[];
   woodenSpoons: AnnouncementRecipient[];
   allowMentions: boolean;
+  mentionableLineUserIds?: ReadonlySet<string>;
 };
 
 const MAX_MENTIONS = 20;
@@ -44,16 +46,20 @@ function predictionAnnouncementPlainText(input: PredictionAwardsAnnouncementInpu
 function predictionChampionLine(
   recipients: AnnouncementRecipient[],
   substitution: LineTextV2Message["substitution"],
+  mentionableLineUserIds?: ReadonlySet<string>,
 ) {
   let mentionCount = 0;
   const text = recipients.length
     ? recipients.map((recipient, index) => {
       const key = `champion_${index + 1}`;
-      if (!recipient.lineUserId || mentionCount >= MAX_MENTIONS) return recipient.displayName;
+      const lineUserId = recipient.lineUserId;
+      const canMention = Boolean(lineUserId
+        && (mentionableLineUserIds === undefined || mentionableLineUserIds.has(lineUserId)));
+      if (!lineUserId || !canMention || mentionCount >= MAX_MENTIONS) return recipient.displayName;
       mentionCount += 1;
       substitution[key] = {
         type: "mention",
-        mentionee: { type: "user", userId: recipient.lineUserId },
+        mentionee: { type: "user", userId: lineUserId },
       };
       return `{${key}}`;
     }).join(" และ ")
@@ -65,17 +71,20 @@ export function buildPredictionAwardsAnnouncements(input: PredictionAwardsAnnoun
   if (!input.allowMentions) return [{ type: "text", text: predictionAnnouncementPlainText(input) }];
 
   const firstSubstitution: LineTextV2Message["substitution"] = {};
-  const champion = predictionChampionLine(input.champions, firstSubstitution);
+  const champion = predictionChampionLine(input.champions, firstSubstitution, input.mentionableLineUserIds);
   const chunks: Array<{ lines: string[]; substitution: LineTextV2Message["substitution"] }> = [];
   let current = { lines: [] as string[], substitution: firstSubstitution, mentionCount: champion.mentionCount };
 
   input.nonChampions.forEach((recipient, index) => {
-    if (recipient.lineUserId && current.mentionCount >= MAX_MENTIONS && current.lines.length > 0) {
+    const lineUserId = recipient.lineUserId;
+    const canMention = Boolean(lineUserId
+      && (input.mentionableLineUserIds === undefined || input.mentionableLineUserIds.has(lineUserId)));
+    if (canMention && current.mentionCount >= MAX_MENTIONS && current.lines.length > 0) {
       chunks.push({ lines: current.lines, substitution: current.substitution });
       current = { lines: [], substitution: {}, mentionCount: 0 };
     }
 
-    if (!recipient.lineUserId || current.mentionCount >= MAX_MENTIONS) {
+    if (!lineUserId || !canMention || current.mentionCount >= MAX_MENTIONS) {
       current.lines.push(recipient.displayName);
       return;
     }
@@ -83,7 +92,7 @@ export function buildPredictionAwardsAnnouncements(input: PredictionAwardsAnnoun
     const key = `non_champion_${index + 1}`;
     current.substitution[key] = {
       type: "mention",
-      mentionee: { type: "user", userId: recipient.lineUserId },
+      mentionee: { type: "user", userId: lineUserId },
     };
     current.mentionCount += 1;
     current.lines.push(`{${key}}`);
@@ -109,7 +118,14 @@ export function buildPredictionAwardsAnnouncements(input: PredictionAwardsAnnoun
   });
 }
 
-function buildAwardsAnnouncement(input: { heading: string; gameweek: number; champions: AnnouncementRecipient[]; woodenSpoons: AnnouncementRecipient[]; allowMentions: boolean }): LineMessage {
+function buildAwardsAnnouncement(input: {
+  heading: string;
+  gameweek: number;
+  champions: AnnouncementRecipient[];
+  woodenSpoons: AnnouncementRecipient[];
+  allowMentions: boolean;
+  mentionableLineUserIds?: ReadonlySet<string>;
+}): LineMessage {
   const plainText = [
     `🎉 ผลตัดสิน${input.heading} GW ${input.gameweek}`,
     `🏆 แชมป์: ${displayNames(input.champions)}`,
@@ -125,11 +141,14 @@ function buildAwardsAnnouncement(input: { heading: string; gameweek: number; cha
     if (!recipients.length) return "ไม่มีผู้ได้รับรางวัล";
     return recipients.map((recipient, index) => {
       const key = `${role}_${index + 1}`;
-      if (!recipient.lineUserId || mentionCount >= MAX_MENTIONS) return recipient.displayName;
+      const lineUserId = recipient.lineUserId;
+      const canMention = Boolean(lineUserId
+        && (input.mentionableLineUserIds === undefined || input.mentionableLineUserIds.has(lineUserId)));
+      if (!lineUserId || !canMention || mentionCount >= MAX_MENTIONS) return recipient.displayName;
       mentionCount += 1;
       substitution[key] = {
         type: "mention",
-        mentionee: { type: "user", userId: recipient.lineUserId },
+        mentionee: { type: "user", userId: lineUserId },
       };
       return `{${key}}`;
     }).join(" และ ");
