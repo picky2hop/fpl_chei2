@@ -1,5 +1,7 @@
 # LINE Award Mention Fallback Implementation Plan
 
+> Superseded by `2026-12-05-line-award-member-profile-fallback.md` after confirming that the Production LINE Official Account is not Verified/Premium.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use native execution in the current session and follow the TDD steps below task-by-task.
 
 **Goal:** ให้คำสั่งแชมป์บ๊วยส่งข้อความได้เสมอ โดย mention เฉพาะสมาชิก group/room และใช้ชื่อ LINE แทนเมื่อ mention ไม่ได้

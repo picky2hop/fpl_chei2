@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getLineChatMemberIds } from "../../lib/line/messaging.ts";
+import { getLineChatMemberIds, getLineChatMemberProfile, getLineChatMentionableMemberIds } from "../../lib/line/messaging.ts";
 
 test("loads paginated group member IDs", async () => {
   const requests: Array<{ url: string; authorization: string | null }> = [];
@@ -67,4 +67,63 @@ test("returns null when member lookup is unavailable or malformed", async () => 
   assert.equal(unavailable, null);
   assert.equal(malformed, null);
   assert.equal(networkFailure, null);
+});
+
+test("checks a known group or room member by profile endpoint", async () => {
+  const requestedUrls: string[] = [];
+  const groupMember = await getLineChatMemberProfile({
+    accessToken: "access-token-for-test-only",
+    chatType: "group",
+    chatId: "group-id",
+    lineUserId: "line-user/1",
+    fetchImpl: async (input) => {
+      requestedUrls.push(String(input));
+      return new Response(JSON.stringify({ displayName: "Member" }), { status: 200 });
+    },
+  });
+  const roomMember = await getLineChatMemberProfile({
+    accessToken: "access-token-for-test-only",
+    chatType: "room",
+    chatId: "room-id",
+    lineUserId: "line-2",
+    fetchImpl: async (input) => {
+      requestedUrls.push(String(input));
+      return new Response(JSON.stringify({ displayName: "Room member" }), { status: 200 });
+    },
+  });
+
+  assert.equal(groupMember, true);
+  assert.equal(roomMember, true);
+  assert.deepEqual(requestedUrls, [
+    "https://api.line.me/v2/bot/group/group-id/member/line-user%2F1",
+    "https://api.line.me/v2/bot/room/room-id/member/line-2",
+  ]);
+});
+
+test("treats a profile 404 as a non-member and keeps only confirmed recipients", async () => {
+  const profile = await getLineChatMemberProfile({
+    accessToken: "access-token-for-test-only",
+    chatType: "group",
+    chatId: "group-id",
+    lineUserId: "line-outside",
+    fetchImpl: async () => new Response(null, { status: 404 }),
+  });
+  const requestedIds: string[] = [];
+  const mentionable = await getLineChatMentionableMemberIds({
+    accessToken: "access-token-for-test-only",
+    chatType: "group",
+    chatId: "group-id",
+    lineUserIds: ["line-member", "line-outside", "line-member", "", "line-unknown"],
+    fetchImpl: async (input) => {
+      const lineUserId = decodeURIComponent(String(input).split("/member/")[1] ?? "");
+      requestedIds.push(lineUserId);
+      if (lineUserId === "line-member") return new Response(null, { status: 200 });
+      if (lineUserId === "line-outside") return new Response(null, { status: 404 });
+      return new Response(null, { status: 403 });
+    },
+  });
+
+  assert.equal(profile, false);
+  assert.deepEqual([...mentionable], ["line-member"]);
+  assert.deepEqual(requestedIds.sort(), ["line-member", "line-outside", "line-unknown"]);
 });

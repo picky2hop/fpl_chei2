@@ -6,7 +6,7 @@ import type { FantasyMyTeamData } from "../../lib/data/line-bot-core.ts";
 
 function fakeCommandService(
   result: Awaited<ReturnType<LineBotCommandService["replyForText"]>>,
-  calls: Array<{ text: string; lineUserId?: string; chatType?: "group" | "room" | "user" }>,
+  calls: Array<{ text: string; lineUserId?: string; chatType?: "group" | "room" | "user"; chatId?: string }>,
 ): LineBotCommandService {
   return {
     async replyForText(input) {
@@ -63,10 +63,9 @@ test("does not reply to unsupported text", async () => {
   assert.deepEqual(replies, []);
 });
 
-test("passes only confirmed group members to award commands", async () => {
+test("passes the group chat ID to award commands", async () => {
   const replies: unknown[] = [];
-  const calls: Array<{ text: string; lineUserId?: string; chatType?: "group" | "room" | "user"; mentionableLineUserIds?: ReadonlySet<string> }> = [];
-  const resolverCalls: Array<{ chatType: "group" | "room"; chatId: string }> = [];
+  const calls: Array<{ text: string; lineUserId?: string; chatType?: "group" | "room" | "user"; chatId?: string }> = [];
   const result = await handleLineWebhookPayload(
     {
       destination: "channel",
@@ -79,22 +78,15 @@ test("passes only confirmed group members to award commands", async () => {
     },
     async (reply) => { replies.push(reply); },
     fakeCommandService([{ type: "text", text: "ok" }], calls),
-    {
-      getMentionableLineUserIds: async (input) => {
-        resolverCalls.push(input);
-        return new Set(["line-user-id"]);
-      },
-    },
   );
 
   assert.deepEqual(result, { processed: 1, replied: 1 });
-  assert.deepEqual(resolverCalls, [{ chatType: "group", chatId: "group-id" }]);
-  assert.equal(calls[0]?.mentionableLineUserIds?.has("line-user-id"), true);
+  assert.deepEqual(calls, [{ text: "แชมป์บ๊วยทายผล", lineUserId: "line-user-id", chatType: "group", chatId: "group-id" }]);
   assert.deepEqual(replies, [{ replyToken: "reply-token", messages: [{ type: "text", text: "ok" }] }]);
 });
 
-test("uses the room ID for Fantasy award member lookup and fails closed", async () => {
-  const calls: Array<{ text: string; lineUserId?: string; chatType?: "group" | "room" | "user"; mentionableLineUserIds?: ReadonlySet<string> }> = [];
+test("passes the room chat ID to Fantasy award commands", async () => {
+  const calls: Array<{ text: string; lineUserId?: string; chatType?: "group" | "room" | "user"; chatId?: string }> = [];
   const result = await handleLineWebhookPayload(
     {
       destination: "channel",
@@ -107,11 +99,72 @@ test("uses the room ID for Fantasy award member lookup and fails closed", async 
     },
     async () => undefined,
     fakeCommandService([{ type: "text", text: "ok" }], calls),
-    { getMentionableLineUserIds: async () => { throw new Error("lookup failure"); } },
   );
 
   assert.deepEqual(result, { processed: 1, replied: 1 });
-  assert.deepEqual(calls[0]?.mentionableLineUserIds, new Set());
+  assert.deepEqual(calls, [{ text: "แชมป์บ๊วยเชย", lineUserId: undefined, chatType: "room", chatId: "room-id" }]);
+});
+
+test("resolves prediction award mentions after loading recipient IDs", async () => {
+  const resolverCalls: Array<{ chatType: "group" | "room"; chatId: string; lineUserIds: readonly string[] }> = [];
+  const service = createLineBotCommandService({
+    async getCurrentStandings() { throw new Error("must not load standings"); },
+    async getTodayFixtures() { throw new Error("must not load fixtures"); },
+    async getUserPredictions() { throw new Error("must not load predictions"); },
+    async getPredictionAwards() {
+      return {
+        gameweek: 5,
+        champions: [{ userId: "u1", lineUserId: "line-member", displayName: "Member", avatarUrl: "", points: 18 }],
+        woodenSpoons: [],
+        nonChampions: [{ userId: "u2", lineUserId: "line-outside", displayName: "Mark", avatarUrl: "", points: 3 }],
+      };
+    },
+    async getFantasyAwards() { throw new Error("must not load fantasy awards"); },
+    async getFantasyTopBottom() { throw new Error("must not load fantasy leaderboard"); },
+    async getFantasyTeam() { throw new Error("must not load fantasy team"); },
+  }, {
+    getMentionableLineUserIds: async (input) => {
+      resolverCalls.push(input);
+      return new Set(["line-member"]);
+    },
+  });
+
+  const messages = await service.replyForText({ text: "แชมป์บ๊วยทายผล", chatType: "group", chatId: "group-id" });
+  assert.deepEqual(resolverCalls, [{ chatType: "group", chatId: "group-id", lineUserIds: ["line-member", "line-outside"] }]);
+  assert.equal(messages?.[1]?.type, "textV2");
+  assert.match(JSON.stringify(messages), /\{champion_1\}|Member/);
+  assert.match(JSON.stringify(messages), /Mark/);
+  assert.doesNotMatch(JSON.stringify(messages), /non_champion_1/);
+});
+
+test("resolves Fantasy award mentions after loading recipient IDs", async () => {
+  const service = createLineBotCommandService({
+    async getCurrentStandings() { throw new Error("must not load standings"); },
+    async getTodayFixtures() { throw new Error("must not load fixtures"); },
+    async getUserPredictions() { throw new Error("must not load predictions"); },
+    async getPredictionAwards() { throw new Error("must not load prediction awards"); },
+    async getFantasyAwards() {
+      return {
+        leagueFplId: 819498,
+        leagueName: "เชยเชย Cup",
+        gameweek: 1,
+        champions: [{ entryId: 1, lineUserId: "line-member", displayName: "Member", avatarUrl: "", teamName: "Member FC", managerName: "Member", points: 70 }],
+        woodenSpoons: [{ entryId: 2, lineUserId: "line-outside", displayName: "Mark", avatarUrl: "", teamName: "Mark FC", managerName: "Mark", points: 35 }],
+      };
+    },
+    async getFantasyTopBottom() { throw new Error("must not load fantasy leaderboard"); },
+    async getFantasyTeam() { throw new Error("must not load fantasy team"); },
+  }, {
+    getMentionableLineUserIds: async () => new Set(["line-member"]),
+  });
+
+  const messages = await service.replyForText({ text: "แชมป์บ๊วยเชย", chatType: "group", chatId: "group-id" });
+  const announcement = messages?.[1];
+  assert.equal(announcement?.type, "textV2");
+  if (announcement?.type !== "textV2") return;
+  assert.match(announcement.text, /\{champion_1\}/);
+  assert.match(announcement.text, /Mark/);
+  assert.doesNotMatch(announcement.text, /\{wooden_spoon_1\}/);
 });
 
 test("returns a safe reply when an approved data command cannot load data", async () => {

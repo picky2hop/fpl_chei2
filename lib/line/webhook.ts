@@ -55,6 +55,7 @@ export type LineBotCommandService = {
     text: string;
     lineUserId?: string;
     chatType?: "group" | "room" | "user";
+    chatId?: string;
     mentionableLineUserIds?: ReadonlySet<string>;
   }): Promise<LineMessage[] | null>;
 };
@@ -62,7 +63,12 @@ export type LineBotCommandService = {
 export type LineMentionMemberResolver = (input: {
   chatType: "group" | "room";
   chatId: string;
+  lineUserIds: readonly string[];
 }) => Promise<ReadonlySet<string>>;
+
+export type LineBotCommandServiceOptions = {
+  getMentionableLineUserIds?: LineMentionMemberResolver;
+};
 
 const unknownUserMessage: LineMessage = {
   type: "text",
@@ -74,7 +80,31 @@ const dataUnavailableMessage: LineMessage = {
   text: "ขออภัย ระบบยังโหลดข้อมูลไม่สำเร็จ กรุณาลองใหม่อีกครั้งครับ",
 };
 
-export function createLineBotCommandService(data: LineBotDataReader): LineBotCommandService {
+function awardRecipientLineUserIds(recipients: Array<{ lineUserId: string | null }>): string[] {
+  return [...new Set(recipients
+    .map((recipient) => recipient.lineUserId)
+    .filter((lineUserId): lineUserId is string => Boolean(lineUserId)))];
+}
+
+async function resolveMentionableLineUserIds(
+  input: {
+    chatType?: "group" | "room" | "user";
+    chatId?: string;
+    mentionableLineUserIds?: ReadonlySet<string>;
+  },
+  lineUserIds: readonly string[],
+  resolver?: LineMentionMemberResolver,
+): Promise<ReadonlySet<string> | undefined> {
+  if (input.mentionableLineUserIds !== undefined) return input.mentionableLineUserIds;
+  if (!resolver || (input.chatType !== "group" && input.chatType !== "room") || !input.chatId) return undefined;
+  try {
+    return await resolver({ chatType: input.chatType, chatId: input.chatId, lineUserIds });
+  } catch {
+    return new Set();
+  }
+}
+
+export function createLineBotCommandService(data: LineBotDataReader, options: LineBotCommandServiceOptions = {}): LineBotCommandService {
   return {
     async replyForText(input) {
       const command = parseLineCommand(input.text);
@@ -107,6 +137,11 @@ export function createLineBotCommandService(data: LineBotDataReader): LineBotCom
           return [dataUnavailableMessage];
         }
         if (!awards) return [{ type: "text", text: "ยังไม่มีผลตัดสินแชมป์บ๊วยของ GW ที่จบแล้วครับ" }];
+        const mentionableLineUserIds = await resolveMentionableLineUserIds(
+          input,
+          awardRecipientLineUserIds([...awards.champions, ...awards.nonChampions]),
+          options.getMentionableLineUserIds,
+        );
         return [
           buildPredictionAwardsFlex(awards),
           ...buildPredictionAwardsAnnouncements({
@@ -115,7 +150,7 @@ export function createLineBotCommandService(data: LineBotDataReader): LineBotCom
             woodenSpoons: awards.woodenSpoons,
             nonChampions: awards.nonChampions,
             allowMentions: input.chatType === "group" || input.chatType === "room",
-            mentionableLineUserIds: input.mentionableLineUserIds,
+            mentionableLineUserIds,
           }),
         ];
       }
@@ -130,6 +165,11 @@ export function createLineBotCommandService(data: LineBotDataReader): LineBotCom
         if (!awards) return [{ type: "text", text: "ยังไม่มีผลตัดสินแชมป์บ๊วย Fantasy ของ GW ที่จบแล้วครับ" }];
         const flex = buildFantasyAwardsFlex(awards);
         if (command === "fantasyAwardsKhao") return [flex];
+        const mentionableLineUserIds = await resolveMentionableLineUserIds(
+          input,
+          awardRecipientLineUserIds([...awards.champions, ...awards.woodenSpoons]),
+          options.getMentionableLineUserIds,
+        );
         return [
           flex,
           buildFantasyAwardsAnnouncement({
@@ -138,7 +178,7 @@ export function createLineBotCommandService(data: LineBotDataReader): LineBotCom
             champions: awards.champions,
             woodenSpoons: awards.woodenSpoons,
             allowMentions: input.chatType === "group" || input.chatType === "room",
-            mentionableLineUserIds: input.mentionableLineUserIds,
+            mentionableLineUserIds,
           }),
         ];
       }
@@ -192,7 +232,6 @@ export async function handleLineWebhookPayload(
   payload: LineWebhookPayload,
   reply: LineReply,
   commandService: LineBotCommandService,
-  options: { getMentionableLineUserIds?: LineMentionMemberResolver } = {},
 ): Promise<{ processed: number; replied: number }> {
   const events = Array.isArray(payload.events) ? payload.events : [];
   let replied = 0;
@@ -202,21 +241,13 @@ export async function handleLineWebhookPayload(
     const chatType = event.source?.type as "group" | "room" | "user" | undefined;
     const command = parseLineCommand(event.message.text);
     const isMentionAnnouncement = command === "predictionAwards" || command === "fantasyAwardsChei";
-    let mentionableLineUserIds: ReadonlySet<string> | undefined;
     const chatId = chatType === "group" ? event.source?.groupId : chatType === "room" ? event.source?.roomId : undefined;
-    if (isMentionAnnouncement && (chatType === "group" || chatType === "room") && chatId && options.getMentionableLineUserIds) {
-      try {
-        mentionableLineUserIds = await options.getMentionableLineUserIds({ chatType, chatId });
-      } catch {
-        mentionableLineUserIds = new Set();
-      }
-    }
 
     const commandInput = {
       text: event.message.text,
       lineUserId: event.source?.userId,
       chatType,
-      ...(mentionableLineUserIds === undefined ? {} : { mentionableLineUserIds }),
+      ...(isMentionAnnouncement && chatId ? { chatId } : {}),
     };
     const messages = await commandService.replyForText(commandInput);
     if (!messages?.length) continue;

@@ -29,6 +29,22 @@ export type GetLineChatMemberIdsInput = {
   fetchImpl?: typeof fetch;
 };
 
+export type GetLineChatMemberProfileInput = {
+  accessToken: string;
+  chatType: LineChatType;
+  chatId: string;
+  lineUserId: string;
+  fetchImpl?: typeof fetch;
+};
+
+export type GetLineChatMentionableMemberIdsInput = {
+  accessToken: string;
+  chatType: LineChatType;
+  chatId: string;
+  lineUserIds: readonly string[];
+  fetchImpl?: typeof fetch;
+};
+
 export type LineMessagingApiDiagnostic = {
   status: number;
   message?: string;
@@ -137,4 +153,33 @@ export async function getLineChatMemberIds(input: GetLineChatMemberIdsInput): Pr
   } catch {
     return null;
   }
+}
+
+export async function getLineChatMemberProfile(input: GetLineChatMemberProfileInput): Promise<boolean | null> {
+  const fetchImpl = input.fetchImpl ?? fetch;
+  const chatPath = input.chatType === "group" ? "group" : "room";
+
+  try {
+    const url = `https://api.line.me/v2/bot/${chatPath}/${encodeURIComponent(input.chatId)}/member/${encodeURIComponent(input.lineUserId)}`;
+    const response = await fetchImpl(url, {
+      headers: {
+        accept: "application/json",
+        authorization: `Bearer ${input.accessToken}`,
+      },
+    });
+    if (response.status === 404) return false;
+    if (!response.ok) return null;
+    return true;
+  } catch {
+    return null;
+  }
+}
+
+export async function getLineChatMentionableMemberIds(input: GetLineChatMentionableMemberIdsInput): Promise<Set<string>> {
+  const lineUserIds = [...new Set(input.lineUserIds.filter((lineUserId) => lineUserId.length > 0))];
+  const results = await Promise.all(lineUserIds.map(async (lineUserId) => ({
+    lineUserId,
+    isMember: await getLineChatMemberProfile({ ...input, lineUserId }),
+  })));
+  return new Set(results.filter((result) => result.isMember === true).map((result) => result.lineUserId));
 }

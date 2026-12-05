@@ -1,5 +1,7 @@
 # LINE Award Mention Fallback Design
 
+> Superseded for the current non-Verified/non-Premium Production account by `2026-12-05-line-award-member-profile-fallback-design.md`. The member-list endpoint is not available for the current account, so the implementation now checks known award recipients one by one.
+
 ## Intent
 
 ป้องกันคำสั่ง `แชมป์บ๊วยทายผล` และ `แชมป์บ๊วยเชย` ไม่ตอบกลับเมื่อมีผู้ได้รับรางวัลที่ไม่ได้อยู่ใน group/room โดย mention เฉพาะสมาชิกที่ตรวจสอบได้ และใช้ชื่อ LINE แทนสำหรับคนที่ mention ไม่ได้

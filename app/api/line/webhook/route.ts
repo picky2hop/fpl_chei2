@@ -1,5 +1,5 @@
 import { getLineServerEnv } from "../../../../lib/env.ts";
-import { getLineChatMemberIds, LineMessagingApiError, replyToLine } from "../../../../lib/line/messaging.ts";
+import { getLineChatMentionableMemberIds, LineMessagingApiError, replyToLine } from "../../../../lib/line/messaging.ts";
 import { verifyLineSignature } from "../../../../lib/line/signature.ts";
 import {
   handleLineWebhookPayload,
@@ -14,12 +14,19 @@ type LineWebhookPostDependencies = {
   logger?: (...values: unknown[]) => void;
 };
 
-async function defaultCommandService(): Promise<LineBotCommandService> {
+async function defaultCommandService(accessToken: string): Promise<LineBotCommandService> {
   const [{ createLineBotDataReader }, { createLineBotCommandService }] = await Promise.all([
     import("../../../../lib/data/line-bot.ts"),
     import("../../../../lib/line/webhook.ts"),
   ]);
-  return createLineBotCommandService(createLineBotDataReader());
+  return createLineBotCommandService(createLineBotDataReader(), {
+    getMentionableLineUserIds: async ({ chatType, chatId, lineUserIds }) => getLineChatMentionableMemberIds({
+      accessToken,
+      chatType,
+      chatId,
+      lineUserIds,
+    }),
+  });
 }
 
 export function createLineWebhookPost(dependencies: LineWebhookPostDependencies = {}) {
@@ -52,7 +59,7 @@ export function createLineWebhookPost(dependencies: LineWebhookPostDependencies 
     try {
       const hasTextEvent = payload.events.some((event) => event.type === "message" && event.message?.type === "text");
       const commandService = dependencies.commandService ?? (hasTextEvent
-        ? await defaultCommandService()
+        ? await defaultCommandService(lineEnv.channelAccessToken)
         : { replyForText: async () => null });
       await handleLineWebhookPayload(payload, ({ replyToken, messages }) =>
         replyToLine({
@@ -61,15 +68,6 @@ export function createLineWebhookPost(dependencies: LineWebhookPostDependencies 
           messages,
         }),
         commandService,
-        {
-          getMentionableLineUserIds: async ({ chatType, chatId }) => (
-            await getLineChatMemberIds({
-              accessToken: lineEnv.channelAccessToken,
-              chatType,
-              chatId,
-            }) ?? new Set<string>()
-          ),
-        },
       );
       return Response.json({ ok: true });
     } catch (error) {
